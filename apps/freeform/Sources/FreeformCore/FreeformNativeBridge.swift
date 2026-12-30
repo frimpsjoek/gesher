@@ -138,6 +138,28 @@ public final class FreeformNativeBridge: @unchecked Sendable {
             insertStyleCopyHelper: 0x673878,
             insertStyleTypeAccessor: 0xf87f60
         ),
+        // macOS 27.4 (26D5036l), Freeform 5.2 (656.60.8) rebuilt. Same code as C5ED2770: identical __text size and
+        // function starts; only call/page addresses, constant addresses and build paths differ.
+        "A244CCF7-AE84-34EC-B473-FD5D68385986": Offsets(
+            version: "5.2 (656.60.8)",
+            storeInit: 0x88c2e4,
+            fetchBoards: 0x81b234,
+            makeNewBoard: 0,
+            allocInitBoard: 0x13b2ccc,
+            makeTransaction: 0x13ed02c,
+            markNewBoard: 0x69ccd8,
+            mergeDatabaseChanges: 0x139d158,
+            appendPendingChanges: 0x6edbc8,
+            transactionCommitVtableOffset: 0x2f8,
+            setFavorite: 0x81fc00,
+            setCanvasDotGrid: 0x822a34,
+            setConnectorMode: 0x8230e8,
+            deleteBoard: 0x810bcc,
+            undeleteBoard: 0x813398,
+            boardCRDTDataMetadataAccessor: 0xf87658,
+            insertStyleCopyHelper: 0x673878,
+            insertStyleTypeAccessor: 0xf87f60
+        ),
     ]
 
     private static let lock = NSLock()
