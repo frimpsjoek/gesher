@@ -370,6 +370,8 @@ public final class FreeformNativeBridge: @unchecked Sendable {
         try requireSelector(canvasImagerClass, "pdfData")
         try requireSelector(canvasImagerClass, "pngData")
         try requireSelector(geometryClass, "initWithPosition:size:angle:")
+        try requireSelector(
+            geometryClass, "initWithPosition:size:widthValid:heightValid:horizontalFlip:verticalFlip:angle:")
         try requireSelector(colorFillClass, "colorWithRed:green:blue:alpha:", classMethod: true)
         try requireSelector(strokeClass, "strokeWithColor:width:pattern:", classMethod: true)
         try requireSelector(
@@ -549,7 +551,8 @@ public final class FreeformNativeBridge: @unchecked Sendable {
         guard offsets.makeNewBoard != 0 else {
             throw PlatformError.unsupportedPrivateAPI(
                 selector: "CRLBoardDataStore.makeNewBoard",
-                reason: "Native board creation is not verified for Freeform \(offsets.version); use import-inbox creation.")
+                reason:
+                    "Native board creation is not verified for Freeform \(offsets.version); use import-inbox creation.")
         }
         let boardUUID = UUID()
         let emptyOwner = ""
@@ -859,6 +862,42 @@ public final class FreeformNativeBridge: @unchecked Sendable {
         return unsafeBitCast(msgSend, to: Fn.self)(
             allocRaw(geometryClass), NSSelectorFromString("initWithPosition:size:angle:"),
             CGPoint(x: x, y: y), CGSize(width: width, height: height), angle)
+    }
+
+    /// Geometry with explicit "this size is fixed" flags. Freeform sizes a text box from its text along
+    /// any axis whose flag is off; `initWithPosition:size:angle:` turns both on, which pins the box to a
+    /// size its text does not match (text drawn narrow, or not at all).
+    func makeGeometry(
+        x: Double, y: Double, width: Double, height: Double, widthValid: Bool, heightValid: Bool, angle: Double
+    ) -> AnyObject {
+        typealias Fn =
+            @convention(c) (UnsafeMutableRawPointer, Selector, CGPoint, CGSize, Bool, Bool, Bool, Bool, Double)
+            -> AnyObject
+        return unsafeBitCast(msgSend, to: Fn.self)(
+            allocRaw(geometryClass),
+            NSSelectorFromString("initWithPosition:size:widthValid:heightValid:horizontalFlip:verticalFlip:angle:"),
+            CGPoint(x: x, y: y), CGSize(width: width, height: height), widthValid, heightValid, false, false, angle)
+    }
+
+    /// Whether Freeform sizes this item from its text (a text box, not a shape holding text).
+    func isTextBox(_ item: AnyObject) -> Bool {
+        let selector = NSSelectorFromString("isAutogrowingTextBox")
+        guard let cls = object_getClass(item), class_getInstanceMethod(cls, selector) != nil else { return false }
+        return getBool(item, "isAutogrowingTextBox")
+    }
+
+    /// New geometry for an existing item. A text box keeps its automatic height, and its automatic
+    /// width too unless a width is asked for; everything else gets the exact size.
+    func makeGeometry(
+        for item: AnyObject, x: Double, y: Double, width: Double?, height: Double?, angle: Double
+    ) -> AnyObject? {
+        guard let current = itemGeometryRect(item), let geometry = getObject(item, "geometry") else { return nil }
+        let w = width ?? current.width
+        let h = height ?? current.height
+        guard isTextBox(item) else { return makeGeometry(x: x, y: y, width: w, height: h, angle: angle) }
+        return makeGeometry(
+            x: x, y: y, width: w, height: h, widthValid: width != nil || getBool(geometry, "widthValid"),
+            heightValid: false, angle: angle)
     }
 
     func makeColorFill(_ color: FreeformColor) -> AnyObject {

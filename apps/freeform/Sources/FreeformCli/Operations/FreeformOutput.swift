@@ -169,6 +169,23 @@ struct ExportOutput: Encodable, Sendable {
     let bytes: Int
 }
 
+struct SavedItem: Encodable, Sendable {
+    let id: String
+    let type: String
+    let file: String?
+    let path: String
+    let preview: Bool
+}
+
+struct SavedItemsOutput: Encodable, Sendable {
+    let board: String
+    let title: String?
+    let folder: String
+    let saved: [SavedItem]
+    /// Items whose file is still only in iCloud.
+    let notDownloaded: [String]?
+}
+
 struct Folder: Encodable, Sendable {
     let id: String
     let title: String?

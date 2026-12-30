@@ -428,6 +428,50 @@ final class FreeformNativeAuthoringTests: XCTestCase {
     }
 
     /// Rich text styling on text boxes and sticky notes, plus persistent board appearance toggles.
+    /// A text box must keep Freeform's automatic height (and width, unless one is asked for). With both
+    /// sizes pinned, Freeform draws the text about 130 pt wide and cuts off what does not fit.
+    func testTextBoxesKeepAutomaticSizeWhenAddedMovedAndDuplicated() throws {
+        let (_, createJSON, createOut) = run(["boards", "create", "QA-gesher-text-size"])
+        let boardID = try XCTUnwrap(createJSON?["board"]?["id"]?.stringValue, createOut)
+        func item(_ json: JSONValue?, _ out: String) throws -> (id: String, width: JSONValue?, height: JSONValue?) {
+            let value = json?["item"] ?? json?["items"]?.arrayValue?.first
+            return (try XCTUnwrap(value?["id"]?.stringValue, out), value?["width"], value?["height"])
+        }
+
+        let (_, wideJSON, wideOut) = run([
+            "items", "add-text", boardID, "--text", "A heading on one line", "--width", "400", "--height", "44",
+            "--font-size", "28", "--bold",
+        ])
+        let wide = try item(wideJSON, wideOut)
+        XCTAssertEqual(wide.width, 400)
+        XCTAssertNil(wide.height, "the height follows the text")
+
+        let (_, autoJSON, autoOut) = run(["items", "add-text", boardID, "--text", "No width given"])
+        let auto = try item(autoJSON, autoOut)
+        XCTAssertNil(auto.width)
+        XCTAssertNil(auto.height)
+
+        let (_, movedJSON, movedOut) = run([
+            "items", "move", boardID, "--moves", #"{"item":"\#(auto.id)","x":10,"y":20}"#,
+        ])
+        let moved = try item(movedJSON, movedOut)
+        XCTAssertNil(moved.width, "moving does not pin the size")
+        XCTAssertNil(moved.height)
+
+        let (_, sizedJSON, sizedOut) = run(["items", "update", boardID, "--item", auto.id, "--width", "300"])
+        let sized = try item(sizedJSON, sizedOut)
+        XCTAssertEqual(sized.width, 300)
+        XCTAssertNil(sized.height)
+
+        // Shapes still take the exact size.
+        let (_, shapeJSON, shapeOut) = run([
+            "items", "add-shape", boardID, "--shape", "rectangle", "--width", "120", "--height", "80",
+        ])
+        let shape = try item(shapeJSON, shapeOut)
+        XCTAssertEqual(shape.width, 120)
+        XCTAssertEqual(shape.height, 80)
+    }
+
     func testRichTextStylingAndBoardAppearance() throws {
         let (createCode, createJSON, createOut) = run(["boards", "create", "QA-gesher-style"])
         XCTAssertEqual(createCode, 0, createOut)

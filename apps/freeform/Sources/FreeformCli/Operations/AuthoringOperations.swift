@@ -692,19 +692,20 @@ enum MoveItems: AgentOperation {
     }
 
     static let path = ["items", "move"]
-    static let summary = "Move/resize many items in one native write (one save, one undo group): exact layouts without GUI."
+    static let summary =
+        "Move/resize many items in one native write (one save, one undo group): exact layouts without GUI."
     static let effect = OperationEffect.write
     static let idempotent = true
     static let params: [Param] = [
         .string("board", "Board title or id.", required: true, positional: true),
         Param(
             "moves", .array(.object),
-            "JSON array of {item, x, y, width?, height?}; x/y are the item's top-left canvas point.",
+            "{item, x, y, width?, height?} per item; x/y are its top-left. Text boxes keep an automatic height.",
             required: true),
         .string("ifRevision", "Only save if the board still matches this revision."),
     ]
     static let examples = [
-        #"items move 'Moodboard' --moves '[{"item":"00000000-0000-0000-0000-000000000001","x":0,"y":0},{"item":"00000000-0000-0000-0000-000000000002","x":270,"y":0}]'"#
+        #"items move 'Moodboard' --moves '{"item":"00000000-0000-0000-0000-000000000001","x":0,"y":0}' --moves '{"item":"00000000-0000-0000-0000-000000000002","x":270,"y":0}'"#
     ]
 
     static func validate(_ input: Input) throws {

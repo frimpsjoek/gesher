@@ -57,6 +57,7 @@ enum FreeformApp {
                 AnyOperation(CreateScene.self),
                 AnyOperation(UpdateScene.self),
                 AnyOperation(DeleteScene.self),
+                AnyOperation(SaveItems.self),
                 AnyOperation(AddItems.self),
                 AnyOperation(AddTextItem.self),
                 AnyOperation(AddShapeItem.self),
@@ -182,7 +183,9 @@ enum FreeformDoctor: AgentOperation {
             groupContainerReadable: readable, store: location?.kind.rawValue,
             storeModifiedAt: location.flatMap { lastModified($0.database) }.map { DateOutput.iso($0) }, model: model,
             authoring: authoringLabel,
-            authoringDetail: { if case .unavailable(let r) = authoringStatus { return r }; return nil }(),
+            authoringDetail: {
+                if case .unavailable(let r) = authoringStatus { return r }; return nil
+            }(),
             capabilities: DoctorCapabilities(
                 supported: authoringStatus.isAvailable
                     ? [

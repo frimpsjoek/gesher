@@ -58,6 +58,85 @@ enum ListItems: AgentOperation {
     }
 }
 
+/// Copies the pictures, videos and files on a board into a folder. Reads the store only.
+enum SaveItems: AgentOperation {
+    struct Input: Decodable, Sendable {
+        var board: String
+        var output: String
+        var item: [String]?
+        var preview: Bool
+    }
+
+    static let path = ["items", "save"]
+    static let summary =
+        "Copy a board's pictures, videos and files to a folder, or small previews of them; the board is not changed."
+    static let params: [Param] = [
+        .string("board", "Board title or id.", required: true, positional: true),
+        .string("output", "Folder to copy into (created if missing).", required: true),
+        .list("item", "Only these item ids."),
+        .boolean("preview", "Copy Freeform's small preview picture instead (also for videos)."),
+    ]
+    static let examples = [
+        "items save 'Trip ideas' --output ~/Desktop/trip",
+        "items save 'Trip ideas' --output /tmp/trip --preview",
+    ]
+
+    static func validate(_ input: Input) throws {
+        guard !input.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AgentError.invalid("Output folder is empty.")
+        }
+        for id in input.item ?? [] where UUID(uuidString: id) == nil {
+            throw AgentError.invalid("Invalid item UUID '\(id)'.")
+        }
+    }
+
+    static func run(_ input: Input, _ context: FreeformContext) throws -> SavedItemsOutput {
+        let assets = try context.store.requireLocation().database.deletingLastPathComponent()
+            .appendingPathComponent("Assets", isDirectory: true)
+        let wanted = input.item.map { Set($0.map { $0.uppercased() }) }
+        let (board, items) = try context.snapshot { snapshot in
+            let board = try context.board(input.board, in: snapshot)
+            return (board, snapshot.itemsReport(board: board).items)
+        }
+        if let missing = wanted?.first(where: { id in !items.contains { $0.id == id } }) {
+            throw AgentError.notFound("item", missing)
+        }
+        let folder = URL(fileURLWithPath: (input.output as NSString).expandingTildeInPath, isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Asset files are named by id; some have no extension.
+        let stored = Dictionary(
+            try files.contentsOfDirectory(at: assets, includingPropertiesForKeys: nil).map {
+                ($0.deletingPathExtension().lastPathComponent.uppercased(), $0)
+            }, uniquingKeysWith: { first, _ in first })
+
+        var saved: [SavedItem] = []
+        var unavailable: [String] = []
+        for item in items where wanted?.contains(item.id) ?? true {
+            guard let asset = input.preview ? item.previewAssetID ?? item.assetID : item.assetID else { continue }
+            guard let source = stored[asset.uppercased()] else {
+                unavailable.append(item.id)
+                continue
+            }
+            let original = ((item.fileName ?? item.type) as NSString).lastPathComponent
+            let stem = (original as NSString).deletingPathExtension
+            let isPreview = input.preview && item.previewAssetID != nil
+            let ext = isPreview ? source.pathExtension : (original as NSString).pathExtension
+            // The item id keeps names unique and lets a file be traced back to the board.
+            var name = "\(stem)-\(item.id.prefix(8))"
+            let suffix = ext.isEmpty ? source.pathExtension : ext
+            if !suffix.isEmpty { name += ".\(suffix)" }
+            let target = folder.appendingPathComponent(name)
+            if !files.fileExists(atPath: target.path) { try files.copyItem(at: source, to: target) }
+            saved.append(
+                SavedItem(id: item.id, type: item.type, file: item.fileName, path: target.path, preview: isPreview))
+        }
+        return SavedItemsOutput(
+            board: board.id, title: board.title, folder: folder.path, saved: saved,
+            notDownloaded: unavailable.isEmpty ? nil : unavailable)
+    }
+}
+
 /// Adds content to an existing board through Freeform itself (its import inbox).
 enum AddItems: AgentOperation {
     struct Input: Decodable, Sendable {

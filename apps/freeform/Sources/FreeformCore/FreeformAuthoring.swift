@@ -915,11 +915,12 @@ public final class FreeformWriter: @unchecked Sendable {
                 }
                 bridge.withCommandGroup(on: cc) {
                     bridge.enqueue(bridge.makeInsertCommand(parentContainer: root, items: [item]), on: cc)
+                    // The height always follows the text; the width does too unless one is given.
                     let current = bridge.itemGeometryRect(item)
-                    let width = spec.width ?? current?.width ?? 220
-                    let height = spec.height ?? current?.height ?? 60
                     let geom = bridge.makeGeometry(
-                        x: spec.x, y: spec.y, width: width, height: height, angle: spec.angle)
+                        x: spec.x, y: spec.y, width: spec.width ?? current?.width ?? 220,
+                        height: spec.height ?? current?.height ?? 60, widthValid: spec.width != nil,
+                        heightValid: false, angle: spec.angle)
                     bridge.enqueue(bridge.makeSetGeometryCommand(item: item, geometry: geom), on: cc)
                 }
                 try bridge.saveBoard(board)
@@ -1127,10 +1128,15 @@ public final class FreeformWriter: @unchecked Sendable {
                     }
                     if spec.x != nil || spec.y != nil || spec.width != nil || spec.height != nil || spec.angle != nil {
                         let current = bridge.itemGeometryRect(item) ?? (0, 0, 200, 100, 0)
-                        let geom = bridge.makeGeometry(
-                            x: spec.x ?? current.x, y: spec.y ?? current.y,
-                            width: spec.width ?? current.width, height: spec.height ?? current.height,
-                            angle: spec.angle ?? current.angle)
+                        let x = spec.x ?? current.x
+                        let y = spec.y ?? current.y
+                        let angle = spec.angle ?? current.angle
+                        let geom =
+                            bridge.makeGeometry(
+                                for: item, x: x, y: y, width: spec.width, height: spec.height, angle: angle)
+                            ?? bridge.makeGeometry(
+                                x: x, y: y, width: spec.width ?? current.width, height: spec.height ?? current.height,
+                                angle: angle)
                         bridge.enqueue(bridge.makeSetGeometryCommand(item: item, geometry: geom), on: cc)
                     }
                     if let text = spec.text {
@@ -1617,10 +1623,11 @@ public final class FreeformWriter: @unchecked Sendable {
                     bridge.enqueue(bridge.makeInsertCommand(parentContainer: root, items: duplicates), on: cc)
                     if dx != 0 || dy != 0 {
                         for dup in duplicates {
-                            if let rect = bridge.itemGeometryRect(dup) {
+                            if let rect = bridge.itemGeometryRect(dup),
                                 let moved = bridge.makeGeometry(
-                                    x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height,
+                                    for: dup, x: rect.x + dx, y: rect.y + dy, width: nil, height: nil,
                                     angle: rect.angle)
+                            {
                                 bridge.enqueue(bridge.makeSetGeometryCommand(item: dup, geometry: moved), on: cc)
                             }
                         }
@@ -1820,7 +1827,9 @@ public final class FreeformWriter: @unchecked Sendable {
                 }
                 bridge.withCommandGroup(on: cc) {
                     for (obj, x, y, w, h, a) in updates {
-                        let geom = bridge.makeGeometry(x: x, y: y, width: w, height: h, angle: a)
+                        let geom =
+                            bridge.makeGeometry(for: obj, x: x, y: y, width: nil, height: nil, angle: a)
+                            ?? bridge.makeGeometry(x: x, y: y, width: w, height: h, angle: a)
                         bridge.enqueue(bridge.makeSetGeometryCommand(item: obj, geometry: geom), on: cc)
                     }
                 }
@@ -1854,7 +1863,9 @@ public final class FreeformWriter: @unchecked Sendable {
         var seen = Set<String>()
         let parsed = try moves.map { m -> (UUID, ItemMove) in
             guard let uuid = UUID(uuidString: m.item) else { throw AgentError.invalid("Invalid item id '\(m.item)'.") }
-            guard seen.insert(uuid.uuidString).inserted else { throw AgentError.invalid("Item '\(m.item)' is listed twice.") }
+            guard seen.insert(uuid.uuidString).inserted else {
+                throw AgentError.invalid("Item '\(m.item)' is listed twice.")
+            }
             try validateFinite(m.x, name: "x"); try validateFinite(m.y, name: "y")
             if let w = m.width { try validateFinite(w, name: "width", positive: true) }
             if let h = m.height { try validateFinite(h, name: "height", positive: true) }
@@ -1867,19 +1878,21 @@ public final class FreeformWriter: @unchecked Sendable {
                 let board = try bridge.loadBoard(in: nativeStore, id: boardUUID)
                 let cc = bridge.makeCommandController(for: board)
                 // Resolve and validate everything before enqueuing anything (all-or-nothing).
-                let resolved: [(AnyObject, Double, Double, Double, Double, Double)] = try parsed.map { uuid, m in
+                let resolved: [(AnyObject, AnyObject)] = try parsed.map { uuid, m in
                     guard let obj = bridge.getObjectArg(board, "getBoardItemForUUID:", uuid as NSUUID) else {
                         throw AgentError.notFound("item", uuid.uuidString)
                     }
                     try requireUnlocked(obj, id: uuid.uuidString, bridge: bridge)
-                    guard let r = bridge.itemGeometryRect(obj) else {
+                    guard let r = bridge.itemGeometryRect(obj),
+                        let geometry = bridge.makeGeometry(
+                            for: obj, x: m.x, y: m.y, width: m.width, height: m.height, angle: r.angle)
+                    else {
                         throw AgentError.invalid("Item '\(uuid.uuidString)' has no canvas geometry.")
                     }
-                    return (obj, m.x, m.y, m.width ?? r.width, m.height ?? r.height, r.angle)
+                    return (obj, geometry)
                 }
                 bridge.withCommandGroup(on: cc) {
-                    for (obj, x, y, w, h, a) in resolved {
-                        let geom = bridge.makeGeometry(x: x, y: y, width: w, height: h, angle: a)
+                    for (obj, geom) in resolved {
                         bridge.enqueue(bridge.makeSetGeometryCommand(item: obj, geometry: geom), on: cc)
                     }
                 }
@@ -1934,8 +1947,12 @@ public final class FreeformWriter: @unchecked Sendable {
                             throw PlatformError.saveFailed("New diagram node '\(node.key)' did not have an identifier.")
                         }
                         bridge.enqueue(bridge.makeInsertCommand(parentContainer: root, items: [item]), on: cc)
-                        let geom = bridge.makeGeometry(
-                            x: node.x, y: node.y, width: node.width, height: node.height, angle: node.angle)
+                        let geom =
+                            bridge.makeGeometry(
+                                for: item, x: node.x, y: node.y, width: node.width, height: node.height,
+                                angle: node.angle)
+                            ?? bridge.makeGeometry(
+                                x: node.x, y: node.y, width: node.width, height: node.height, angle: node.angle)
                         bridge.enqueue(bridge.makeSetGeometryCommand(item: item, geometry: geom), on: cc)
                         if let fill = node.fill {
                             bridge.enqueue(

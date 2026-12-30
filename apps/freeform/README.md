@@ -22,6 +22,7 @@ freeform-cli scenes create 'System Architecture' --name 'Overview' --x 0 --y 0 -
 freeform-cli scenes update 'System Architecture' --scene <id> --name 'Backend'
 freeform-cli scenes delete 'System Architecture' --scene <id>
 freeform-cli items list 'System Architecture' [--type shape] [--limit 50] [--offset 0]
+freeform-cli items save 'System Architecture' --output ~/Desktop/assets [--preview] [--item <id>]  # copy pictures, videos and files
 freeform-cli search 'gateway' [--type shape] [--include-deleted]
 freeform-cli items add-text 'System Architecture' --text 'Overview' --x 100 --y 60 --width 260 --font-size 24 --bold
 freeform-cli items add-shape 'System Architecture' --shape rounded_rectangle --text 'API' --x 100 --y 180 --fill '#3B82F6'
@@ -31,6 +32,7 @@ freeform-cli items table-get 'System Architecture' --item <tableId>
 freeform-cli items table-set-cell 'System Architecture' --item <tableId> --row 1 --column 1 --text 'Shipped'
 freeform-cli items connect 'System Architecture' --from <id1> --to <id2> --style orthogonal
 freeform-cli items update 'System Architecture' --item <id1> --x 140 --y 200 --fill green --text 'API Gateway' --shape star --description 'Core API'
+freeform-cli items move 'System Architecture' --moves '{"item":"<id1>","x":0,"y":0}' --moves '{"item":"<id2>","x":270,"y":0}'
 freeform-cli items delete 'System Architecture' --item <id1>
 freeform-cli items duplicate 'System Architecture' --item <id1> --dx 260 --dy 0
 freeform-cli items group 'System Architecture' --item <id1> --item <id2>

@@ -54,6 +54,18 @@ struct FakeSticky {
     struct Storage { var text: String }
 }
 
+struct FakePicture {
+    var _assets: CRRegister<Assets>
+    struct Assets {
+        var imageData: Asset
+        var thumbnailData: Asset
+    }
+    struct Asset {
+        var filename: String
+        var assetUUID: UUID
+    }
+}
+
 /// Maps each blob (its bytes are a key) to a prepared value.
 struct FakeDecoder: FreeformRecordDecoding, @unchecked Sendable {
     var values: [String: Any]
@@ -167,6 +179,41 @@ final class FreeformCliTests: XCTestCase {
         return (code, try? JSONDecoder().decode(JSONValue.self, from: Data(out.utf8)), out)
     }
 
+    func testSaveItemsCopiesPicturesAndPreviewsWithoutTouchingTheStore() throws {
+        let fixture = try FixtureStore()
+        let (picture, thumbnail, missing) = (UUID(), UUID(), UUID())
+        let assets = fixture.database.deletingLastPathComponent().appendingPathComponent("Assets")
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        try Data("full".utf8).write(to: assets.appendingPathComponent("\(picture).jpg"))
+        try Data("small".utf8).write(to: assets.appendingPathComponent("\(thumbnail).png"))
+        let common = FixtureStore.common(x: 0, y: 0, width: 10, height: 10)
+        func add(_ name: String, _ asset: UUID, _ small: UUID) {
+            fixture.addItem(
+                kind: .image, common: common,
+                specific: FakePicture(
+                    _assets: register(
+                        .init(
+                            imageData: .init(filename: name, assetUUID: asset),
+                            thumbnailData: .init(filename: "t", assetUUID: small)))))
+        }
+        add("../lake.jpg", picture, thumbnail)
+        add("cloud.jpg", missing, UUID())
+        let output = fixture.home.appendingPathComponent("out")
+
+        for (flags, bytes, ext) in [([], "full", "jpg"), (["--preview"], "small", "png")] {
+            let folder = output.appendingPathComponent(ext)
+            let (code, json, out) = run(
+                ["items", "save", "QA-gesher-board", "--output", folder.path] + flags, { fixture.context() })
+            XCTAssertEqual(code, 0, out)
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            XCTAssertEqual(names.count, 1, "one file here, one still in iCloud: \(names)")
+            XCTAssertTrue(names[0].hasPrefix("lake-") && names[0].hasSuffix("." + ext), names[0])
+            XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(names[0]), encoding: .utf8), bytes)
+            XCTAssertEqual(json?["notDownloaded"]?.arrayValue?.count, 1)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: assets.path).count, 2)
+    }
+
     func testExamplesToolNamesAndEffects() {
         let app = FreeformApp.make()
         XCTAssertEqual(app.exampleFailures(), [])
@@ -176,11 +223,12 @@ final class FreeformCliTests: XCTestCase {
                 "doctor", "boards_list", "boards_get", "items_list", "search", "boards_create", "boards_rename",
                 "boards_favorite", "boards_appearance", "boards_delete", "boards_restore", "boards_export",
                 "boards_sync", "folders_list", "scenes_list",
-                "scenes_create", "scenes_update", "scenes_delete", "items_add", "items_add_text", "items_add_shape",
+                "scenes_create", "scenes_update", "scenes_delete", "items_save", "items_add", "items_add_text",
+                "items_add_shape",
                 "items_add_sticky", "items_add_table", "items_table_get", "items_table_set_cell",
                 "items_connect", "items_update", "items_delete",
                 "items_duplicate", "items_group",
-                "items_ungroup", "items_align", "diagram_create",
+                "items_ungroup", "items_align", "items_move", "diagram_create",
                 "permissions",
             ])
         XCTAssertEqual(

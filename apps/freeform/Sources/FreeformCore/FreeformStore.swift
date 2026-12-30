@@ -161,6 +161,10 @@ public struct FreeformItemSnapshot: Sendable, Equatable {
     public let stroke: FreeformColor?
     public let url: String?
     public let fileName: String?
+    /// Stored file of a picture, video or attached file (`Boards/Assets/<id>.<ext>`).
+    public let assetID: String?
+    /// Small picture Freeform keeps for a picture or video.
+    public let previewAssetID: String?
     public let connectedFrom: String?
     public let connectedTo: String?
     public let locked: Bool
@@ -169,7 +173,8 @@ public struct FreeformItemSnapshot: Sendable, Equatable {
     public init(
         id: String, kind: FreeformItemKind, type: String, parentID: String?, zIndex: Int?, x: Double?, y: Double?,
         width: Double?, height: Double?, angle: Double?, text: String?, fill: FreeformColor?, stroke: FreeformColor?,
-        url: String?, fileName: String?, connectedFrom: String?, connectedTo: String?, locked: Bool,
+        url: String?, fileName: String?, assetID: String? = nil, previewAssetID: String? = nil,
+        connectedFrom: String?, connectedTo: String?, locked: Bool,
         accessibilityDescription: String? = nil
     ) {
         self.id = id
@@ -187,6 +192,8 @@ public struct FreeformItemSnapshot: Sendable, Equatable {
         self.stroke = stroke
         self.url = url
         self.fileName = fileName
+        self.assetID = assetID
+        self.previewAssetID = previewAssetID
         self.connectedFrom = connectedFrom
         self.connectedTo = connectedTo
         self.locked = locked
@@ -488,6 +495,11 @@ public final class FreeformSnapshot {
             x: geometry?["position.x"]?.double, y: geometry?["position.y"]?.double, width: width, height: height,
             angle: geometry?["angle"]?.double, text: text?.isEmpty == true ? nil : text, fill: fill, stroke: stroke,
             url: specific?["atomicData.url"]?.url?.absoluteString, fileName: fileName,
+            assetID: specific?.first(
+                "atomicData.fileAssetData.assetUUID", "assets.movieData.assetUUID", "assets.imageData.assetUUID")?.uuid?
+                .uuidString,
+            previewAssetID: specific?.first("assets.thumbnailData.assetUUID", "assets.posterImageData.assetUUID")?.uuid?
+                .uuidString,
             connectedFrom: specific?["connectedFrom"]?.uuid?.uuidString,
             connectedTo: specific?["connectedTo"]?.uuid?.uuidString, locked: common?["locked"]?.bool ?? false,
             accessibilityDescription: common?["accessibilityDescription"]?.string.flatMap { $0.isEmpty ? nil : $0 })

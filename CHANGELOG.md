@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Freeform: `items save` copies a board's pictures, videos and files to a folder, or Freeform's small
+  previews with `--preview`. It only reads the store; items whose file is still in iCloud are listed
+  under `notDownloaded`.
+- Freeform: text boxes keep Freeform's automatic height, and its automatic width unless one is given,
+  when added, moved, updated, aligned or duplicated. Before, both sizes were pinned and Freeform drew
+  the text about 130 pt wide, cutting off what did not fit.
+- Freeform: the `items move` example passes one object per `--moves`.
+
 ## 1.3.2 — 2026-11-22
 
 - Freeform: adds automatic Quick Refresh (enabled by default) when Freeform has an open window.
