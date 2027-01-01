@@ -135,12 +135,26 @@ public enum FreeformConnectorStyle: String, Sendable, CaseIterable, Codable {
     case straight
     case orthogonal
 
+    /// Freeform has two line types. Its curved type stays straight until its control point is moved off the line.
     var nativeType: Int {
         switch self {
-        case .curved: return 0
-        case .straight: return 1
-        case .orthogonal: return 2
+        case .curved, .straight: return 0
+        case .orthogonal: return 1
         }
+    }
+
+    /// Where the middle of a curved line goes, in a path of `size` that runs from (0, height) to (width, 0), or nil
+    /// for the other styles. `direction` points from the start item to the end item (y down); Freeform turns the path
+    /// to that direction. The line leaves the start item sideways and reaches the end item from above or below, so the
+    /// branches of a mind map fan out evenly; a level line bows upwards.
+    func controlPoint(size: CGSize, direction: CGVector) -> CGPoint? {
+        let length = hypot(size.width, size.height)
+        guard self == .curved, length > 0 else { return nil }
+        let level = abs(direction.dy) < 1
+        let side: Double = (level ? direction.dx : direction.dx * direction.dy) > 0 ? -1 : 1
+        let bow = side * min(60, length * 0.15)
+        return CGPoint(
+            x: size.width / 2 + size.height / length * bow, y: size.height / 2 + size.width / length * bow)
     }
 
     public static func parse(_ raw: String) throws -> FreeformConnectorStyle {
@@ -379,7 +393,7 @@ public struct FreeformConnectorSpec: Sendable {
     public var tailEnd: FreeformLineEndKind
 
     public init(
-        fromID: String, toID: String, style: FreeformConnectorStyle = .curved,
+        fromID: String, toID: String, style: FreeformConnectorStyle = .straight,
         stroke: FreeformColor = FreeformColor(red: 0.25, green: 0.25, blue: 0.28),
         strokeWidth: Double = 2, strokePattern: FreeformStrokePatternKind = .solid,
         headEnd: FreeformLineEndKind = .none, tailEnd: FreeformLineEndKind = .arrow
@@ -1087,12 +1101,16 @@ public final class FreeformWriter: @unchecked Sendable {
                     throw AgentError.notFound("item", spec.toID)
                 }
                 let cc = bridge.makeCommandController(for: board)
-                let geom = connectorGeometry(from: fromItem, to: toItem, bridge: bridge)
+                let (geom, direction) = connectorGeometry(
+                    from: frame(of: fromItem, bridge: bridge) ?? CGRect(x: 0, y: 0, width: 200, height: 100),
+                    to: frame(of: toItem, bridge: bridge) ?? CGRect(x: 300, y: 0, width: 200, height: 100),
+                    bridge: bridge)
                 let stroke = bridge.makeStroke(color: spec.stroke, width: spec.strokeWidth, pattern: spec.strokePattern)
                 let headEnd = bridge.makeLineEnd(spec.headEnd)
                 let tailEnd = bridge.makeLineEnd(spec.tailEnd)
                 let connector = bridge.makeConnectionLine(
-                    store: nativeStore, rootContainerID: rootID, geometry: geom, style: spec.style, stroke: stroke,
+                    store: nativeStore, rootContainerID: rootID, geometry: geom, direction: direction,
+                    style: spec.style, stroke: stroke,
                     headLineEnd: headEnd, tailLineEnd: tailEnd)
                 guard let id = bridge.itemUUIDString(connector) else {
                     throw PlatformError.saveFailed("New connector did not have an identifier.")
@@ -2045,14 +2063,23 @@ public final class FreeformWriter: @unchecked Sendable {
                         throw AgentError.notFound("node or item", ref)
                     }
 
+                    let planned = Dictionary(
+                        validated.nodes.map { ($0.key, CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)) },
+                        uniquingKeysWith: { first, _ in first })
                     for edge in validated.edges {
                         let fromItem = try resolveEndpoint(edge.from)
                         let toItem = try resolveEndpoint(edge.to)
-                        let geom = connectorGeometry(from: fromItem, to: toItem, bridge: bridge)
+                        // New items have no position yet: their commands are only queued. Use the planned one.
+                        let (geom, direction) = connectorGeometry(
+                            from: planned[edge.from] ?? frame(of: fromItem, bridge: bridge)
+                                ?? CGRect(x: 0, y: 0, width: 200, height: 100),
+                            to: planned[edge.to] ?? frame(of: toItem, bridge: bridge)
+                                ?? CGRect(x: 300, y: 0, width: 200, height: 100), bridge: bridge)
                         let stroke = bridge.makeStroke(
                             color: edge.stroke, width: edge.strokeWidth, pattern: edge.strokePattern)
                         let conn = bridge.makeConnectionLine(
-                            store: nativeStore, rootContainerID: rootID, geometry: geom, style: edge.style,
+                            store: nativeStore, rootContainerID: rootID, geometry: geom, direction: direction,
+                            style: edge.style,
                             stroke: stroke, headLineEnd: bridge.makeLineEnd(edge.headEnd),
                             tailLineEnd: bridge.makeLineEnd(edge.tailEnd))
                         guard let edgeID = bridge.itemUUIDString(conn) else {
@@ -2168,7 +2195,7 @@ public final class FreeformWriter: @unchecked Sendable {
             if !seenKeys.contains(edge.to), UUID(uuidString: edge.to) == nil {
                 throw AgentError.invalid("Diagram edge 'to' references unknown key '\(edge.to)'.")
             }
-            let style = try edge.style.map(FreeformConnectorStyle.parse) ?? .curved
+            let style = try edge.style.map(FreeformConnectorStyle.parse) ?? .straight
             let stroke = try edge.stroke.map(FreeformColor.parse) ?? FreeformColor(red: 0.25, green: 0.25, blue: 0.28)
             let width = edge.strokeWidth ?? 2
             guard width.isFinite && width > 0 else {
@@ -2298,17 +2325,18 @@ public final class FreeformWriter: @unchecked Sendable {
         return (resolvedNodes, resolvedEdges)
     }
 
-    private func connectorGeometry(from: AnyObject, to: AnyObject, bridge: FreeformNativeBridge) -> AnyObject {
-        let a = bridge.itemGeometryRect(from) ?? (0, 0, 200, 100, 0)
-        let b = bridge.itemGeometryRect(to) ?? (300, 0, 200, 100, 0)
-        let ax = a.x + a.width / 2
-        let ay = a.y + a.height / 2
-        let bx = b.x + b.width / 2
-        let by = b.y + b.height / 2
-        let minX = min(ax, bx)
-        let minY = min(ay, by)
-        let width = max(abs(bx - ax), 40)
-        let height = max(abs(by - ay), 10)
-        return bridge.makeGeometry(x: minX, y: minY, width: width, height: height, angle: 0)
+    /// The frame of a line between two items' centres, and the direction it runs in.
+    private func connectorGeometry(from a: CGRect, to b: CGRect, bridge: FreeformNativeBridge)
+        -> (geometry: AnyObject, direction: CGVector)
+    {
+        let direction = CGVector(dx: b.midX - a.midX, dy: b.midY - a.midY)
+        let geometry = bridge.makeGeometry(
+            x: min(a.midX, b.midX), y: min(a.midY, b.midY),
+            width: max(abs(direction.dx), 40), height: max(abs(direction.dy), 10), angle: 0)
+        return (geometry, direction)
+    }
+
+    private func frame(of item: AnyObject, bridge: FreeformNativeBridge) -> CGRect? {
+        bridge.itemGeometryRect(item).map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
     }
 }

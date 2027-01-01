@@ -15,6 +15,8 @@
   `diagram create`. Before, the frame changed but the outline stayed at its default size.
 - Freeform: `items move` refits a picture's mask, so a picture can be drawn wider than 250 pt.
 - Freeform: `diagram create` nodes take `font`, `alignment` and `cornerRadius`.
+- Freeform: connection lines are drawn in the style asked for. `curved` came out straight, `straight` came out stepped
+  and `orthogonal` came out straight. The default is now `straight`, which is how lines without a style already looked.
 - Freeform: `items group` keeps items where they are. Before, they moved by the group's own position.
 
 ## 1.3.2 — 2026-11-22

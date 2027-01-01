@@ -457,6 +457,42 @@ final class FreeformCliTests: XCTestCase {
                 spec(#"{"nodes":[{"key":"a","type":"text","text":"Hi","fontSize":4000}]}"#)))
     }
 
+    func testConnectorStylesMapToFreeformsTwoLineTypes() {
+        XCTAssertEqual(FreeformConnectorStyle.straight.nativeType, 0)
+        XCTAssertEqual(FreeformConnectorStyle.curved.nativeType, 0)
+        XCTAssertEqual(FreeformConnectorStyle.orthogonal.nativeType, 1)
+    }
+
+    func testOnlyCurvedConnectorsBend() throws {
+        let size = CGSize(width: 300, height: 400)
+        let down = CGVector(dx: 300, dy: 400)
+        XCTAssertNil(FreeformConnectorStyle.straight.controlPoint(size: size, direction: down))
+        XCTAssertNil(FreeformConnectorStyle.orthogonal.controlPoint(size: size, direction: down))
+
+        // The bend as seen on the board: the path turned from (width, -height) to the line's real direction.
+        func bend(_ dx: Double, _ dy: Double) throws -> CGVector {
+            let w = max(abs(dx), 0.001)
+            let h = max(abs(dy), 0.001)
+            let direction = CGVector(dx: dx, dy: dy)
+            let p = try XCTUnwrap(
+                FreeformConnectorStyle.curved.controlPoint(size: CGSize(width: w, height: h), direction: direction))
+            let turn = atan2(dy, dx) - atan2(-h, w)
+            let x = p.x - w / 2
+            let y = p.y - h / 2
+            return CGVector(dx: x * cos(turn) - y * sin(turn), dy: x * sin(turn) + y * cos(turn))
+        }
+        // From any corner the line leaves sideways: it bends along dx and against dy.
+        for (dx, dy) in [(300.0, 400.0), (300, -400), (-300, 400), (-300, -400)] {
+            let b = try bend(dx, dy)
+            XCTAssertGreaterThan(b.dx * dx, 0)
+            XCTAssertLessThan(b.dy * dy, 0)
+            XCTAssertEqual(hypot(b.dx, b.dy), 60, accuracy: 0.01)
+        }
+        // Level lines bow upwards both ways, and short lines bend less.
+        XCTAssertEqual(try bend(100, 0).dy, -15, accuracy: 0.01)
+        XCTAssertEqual(try bend(-100, 0).dy, -15, accuracy: 0.01)
+    }
+
     func testDiagramNodesCarryFontAlignmentAndCornerRadius() throws {
         func layout(_ json: String) throws -> [FreeformWriter.ResolvedDiagramNode] {
             try FreeformWriter.validateAndLayoutDiagram(

@@ -1235,7 +1235,8 @@ public final class FreeformNativeBridge: @unchecked Sendable {
     }
 
     func makeConnectionLine(
-        store: AnyObject, rootContainerID: AnyObject, geometry: AnyObject, style: FreeformConnectorStyle,
+        store: AnyObject, rootContainerID: AnyObject, geometry: AnyObject, direction: CGVector,
+        style: FreeformConnectorStyle,
         stroke: AnyObject, headLineEnd: AnyObject?, tailLineEnd: AnyObject?
     ) -> AnyObject {
         let size = getCGSize(geometry, "size")
@@ -1244,6 +1245,11 @@ public final class FreeformNativeBridge: @unchecked Sendable {
         let pathSource = unsafeBitCast(msgSend, to: PathFn.self)(
             connectionPathSourceClass, NSSelectorFromString("pathSourceAtAngleOfSize:forType:"),
             pathSize, style.nativeType)
+        if let middle = style.controlPoint(size: pathSize, direction: direction) {
+            typealias KnobFn = @convention(c) (AnyObject, Selector, UInt, CGPoint) -> Void
+            unsafeBitCast(msgSend, to: KnobFn.self)(
+                pathSource, NSSelectorFromString("setControlKnobPosition:toPoint:"), 12, middle)
+        }
         typealias InitFn =
             @convention(c) (
                 UnsafeMutableRawPointer, Selector, AnyObject, AnyObject, AnyObject, AnyObject, AnyObject, AnyObject?,

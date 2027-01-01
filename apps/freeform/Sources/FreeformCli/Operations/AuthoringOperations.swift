@@ -229,8 +229,9 @@ enum ConnectItems: AgentOperation {
         .string("from", "Source item UUID.", required: true),
         .string("to", "Target item UUID.", required: true),
         .choice(
-            "style", FreeformConnectorStyle.allCases.map(\.rawValue), "Routing style. Default: curved.",
-            default: "curved"),
+            "style", FreeformConnectorStyle.allCases.map(\.rawValue),
+            "Line style: straight, curved, or orthogonal (stepped). Default: straight.",
+            default: "straight"),
         .string("stroke", "Line color (#RRGGBB or name). Default: dark gray."),
         .number("strokeWidth", "Line width in points. Default: 2.", min: 0.5),
         .choice(
