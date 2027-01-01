@@ -1237,7 +1237,7 @@ public final class FreeformNativeBridge: @unchecked Sendable {
     func makeConnectionLine(
         store: AnyObject, rootContainerID: AnyObject, geometry: AnyObject, direction: CGVector,
         style: FreeformConnectorStyle,
-        stroke: AnyObject, headLineEnd: AnyObject?, tailLineEnd: AnyObject?
+        stroke: AnyObject, startLineEnd: AnyObject?, endLineEnd: AnyObject?
     ) -> AnyObject {
         let size = getCGSize(geometry, "size")
         let pathSize = CGSize(width: max(abs(size.width), 40), height: max(abs(size.height), 10))
@@ -1259,7 +1259,7 @@ public final class FreeformNativeBridge: @unchecked Sendable {
             allocRaw(connectionLineClass),
             NSSelectorFromString(
                 "initWithStore:parentContainerUUID:geometry:pathSource:stroke:headLineEnd:tailLineEnd:"),
-            store, rootContainerID, geometry, pathSource, stroke, headLineEnd, tailLineEnd)
+            store, rootContainerID, geometry, pathSource, stroke, endLineEnd, startLineEnd)
     }
 
     func duplicateBoardItems(factory: AnyObject, items: [AnyObject]) -> [AnyObject] {
@@ -1316,11 +1316,11 @@ public final class FreeformNativeBridge: @unchecked Sendable {
             allocRaw(setStrokeCommandClass), NSSelectorFromString("initWithStyledItem:stroke:"), styledItem, stroke)
     }
 
-    func makeSetLineEndCommand(shapeItem: AnyObject, lineEnd: AnyObject?, chirality: Int) -> AnyObject {
+    func makeSetLineEndCommand(shapeItem: AnyObject, lineEnd: AnyObject?, side: FreeformLineSide) -> AnyObject {
         typealias Fn = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject, AnyObject?, Int) -> AnyObject
         return unsafeBitCast(msgSend, to: Fn.self)(
             allocRaw(setLineEndCommandClass), NSSelectorFromString("initWithShapeItem:lineEnd:chirality:"),
-            shapeItem, lineEnd, chirality)
+            shapeItem, lineEnd, side.chirality)
     }
 
     func makeSetLockedCommand(item: AnyObject, locked: Bool) -> AnyObject {

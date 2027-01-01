@@ -129,6 +129,15 @@ public enum FreeformStrokePatternKind: String, Sendable, CaseIterable, Codable {
     }
 }
 
+/// The two ends of a line. Freeform calls the end a line points at its head (0) and the end it starts from its tail (1),
+/// the other way round from this tool's `headEnd` (start) and `tailEnd` (end).
+enum FreeformLineSide {
+    case start
+    case end
+
+    var chirality: Int { self == .start ? 1 : 0 }
+}
+
 /// Connector routing styles (`CRLConnectionLinePathSource`).
 public enum FreeformConnectorStyle: String, Sendable, CaseIterable, Codable {
     case curved
@@ -1111,7 +1120,7 @@ public final class FreeformWriter: @unchecked Sendable {
                 let connector = bridge.makeConnectionLine(
                     store: nativeStore, rootContainerID: rootID, geometry: geom, direction: direction,
                     style: spec.style, stroke: stroke,
-                    headLineEnd: headEnd, tailLineEnd: tailEnd)
+                    startLineEnd: headEnd, endLineEnd: tailEnd)
                 guard let id = bridge.itemUUIDString(connector) else {
                     throw PlatformError.saveFailed("New connector did not have an identifier.")
                 }
@@ -1247,7 +1256,7 @@ public final class FreeformWriter: @unchecked Sendable {
                         }
                         bridge.enqueue(
                             bridge.makeSetLineEndCommand(
-                                shapeItem: item, lineEnd: bridge.makeLineEnd(headEnd), chirality: 0), on: cc)
+                                shapeItem: item, lineEnd: bridge.makeLineEnd(headEnd), side: .start), on: cc)
                     }
                     if let tailEnd = spec.tailEnd {
                         guard item.responds(to: NSSelectorFromString("tailLineEnd")) else {
@@ -1255,7 +1264,7 @@ public final class FreeformWriter: @unchecked Sendable {
                         }
                         bridge.enqueue(
                             bridge.makeSetLineEndCommand(
-                                shapeItem: item, lineEnd: bridge.makeLineEnd(tailEnd), chirality: 1), on: cc)
+                                shapeItem: item, lineEnd: bridge.makeLineEnd(tailEnd), side: .end), on: cc)
                     }
                     if let fromID = spec.fromID {
                         guard item.responds(to: NSSelectorFromString("setConnectedFrom:")) else {
@@ -2080,8 +2089,8 @@ public final class FreeformWriter: @unchecked Sendable {
                         let conn = bridge.makeConnectionLine(
                             store: nativeStore, rootContainerID: rootID, geometry: geom, direction: direction,
                             style: edge.style,
-                            stroke: stroke, headLineEnd: bridge.makeLineEnd(edge.headEnd),
-                            tailLineEnd: bridge.makeLineEnd(edge.tailEnd))
+                            stroke: stroke, startLineEnd: bridge.makeLineEnd(edge.headEnd),
+                            endLineEnd: bridge.makeLineEnd(edge.tailEnd))
                         guard let edgeID = bridge.itemUUIDString(conn) else {
                             throw PlatformError.saveFailed("New diagram connector did not have an identifier.")
                         }

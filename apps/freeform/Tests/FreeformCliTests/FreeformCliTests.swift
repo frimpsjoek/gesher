@@ -463,6 +463,12 @@ final class FreeformCliTests: XCTestCase {
         XCTAssertEqual(FreeformConnectorStyle.orthogonal.nativeType, 1)
     }
 
+    /// Freeform's head (0) is the end a line points at, so `tailEnd` (the end) maps to it and `headEnd` to its tail.
+    func testLineSidesMapToFreeformsHeadAndTail() {
+        XCTAssertEqual(FreeformLineSide.end.chirality, 0)
+        XCTAssertEqual(FreeformLineSide.start.chirality, 1)
+    }
+
     func testOnlyCurvedConnectorsBend() throws {
         let size = CGSize(width: 300, height: 400)
         let down = CGVector(dx: 300, dy: 400)
