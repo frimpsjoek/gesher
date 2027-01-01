@@ -9,6 +9,13 @@
   when added, moved, updated, aligned or duplicated. Before, both sizes were pinned and Freeform drew
   the text about 130 pt wide, cutting off what did not fit.
 - Freeform: the `items move` example passes one object per `--moves`.
+- Freeform: `diagram create` nodes take `fontSize`, `bold` and `textColor` for text and sticky notes, so one call can
+  write a board's headings, comments and notes.
+- Freeform: shapes are drawn at the width and height asked for by `items add-shape`, `move`, `update` and
+  `diagram create`. Before, the frame changed but the outline stayed at its default size.
+- Freeform: `items move` refits a picture's mask, so a picture can be drawn wider than 250 pt.
+- Freeform: `diagram create` nodes take `font`, `alignment` and `cornerRadius`.
+- Freeform: `items group` keeps items where they are. Before, they moved by the group's own position.
 
 ## 1.3.2 — 2026-11-22
 

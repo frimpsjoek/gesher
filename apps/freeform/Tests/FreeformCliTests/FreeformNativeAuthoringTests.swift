@@ -282,6 +282,7 @@ final class FreeformNativeAuthoringTests: XCTestCase {
         XCTAssertEqual(dupJSON?["items"]?.arrayValue?.first?["y"], 160)
 
         // Group and ungroup items 1 & 2.
+        let (_, beforeGroup, _) = run(["items", "list", boardID])
         let (grpCode, grpJSON, grpOut) = run(["items", "group", boardID, "--item", s1, "--item", s2])
         XCTAssertEqual(grpCode, 0, grpOut)
         let groupID = try XCTUnwrap(grpJSON?["item"]?["id"]?.stringValue)
@@ -290,6 +291,14 @@ final class FreeformNativeAuthoringTests: XCTestCase {
         let (ungrpCode, ungrpJSON, ungrpOut) = run(["items", "ungroup", boardID, "--group", groupID])
         XCTAssertEqual(ungrpCode, 0, ungrpOut)
         XCTAssertEqual(ungrpJSON?["items"]?.arrayValue?.count, 2)
+        let (_, listed, _) = run(["items", "list", boardID])
+        for id in [s1, s2] {
+            let before = beforeGroup?["items"]?.arrayValue?.first { $0["id"]?.stringValue == id }
+            let after = listed?["items"]?.arrayValue?.first { $0["id"]?.stringValue == id }
+            XCTAssertNotNil(before)
+            XCTAssertEqual(after?["x"], before?["x"])
+            XCTAssertEqual(after?["y"], before?["y"])
+        }
 
         // Writes while Freeform.app is running must fail cleanly with app_running.
         let (runCode, runJSON, _) = run(
@@ -470,6 +479,50 @@ final class FreeformNativeAuthoringTests: XCTestCase {
         let shape = try item(shapeJSON, shapeOut)
         XCTAssertEqual(shape.width, 120)
         XCTAssertEqual(shape.height, 80)
+    }
+
+    /// The size Freeform draws a shape's outline at, which is separate from the item's frame.
+    private func outlineSize(board: String, item: String) throws -> CGSize {
+        let bridge = try FreeformNativeBridge.load()
+        let boardsDir = tempHome.appendingPathComponent(
+            "Library/Group Containers/group.com.apple.freeform/Boards", isDirectory: true)
+        return try bridge.withStore(at: boardsDir) { store in
+            let native = try bridge.loadBoard(in: store, id: try XCTUnwrap(UUID(uuidString: board)))
+            let shape = try XCTUnwrap(
+                bridge.getObjectArg(native, "getBoardItemForUUID:", try XCTUnwrap(UUID(uuidString: item)) as NSUUID))
+            let path = try XCTUnwrap(bridge.getObject(shape, "pathSource"))
+            return bridge.getCGSize(path, "naturalSize")
+        }
+    }
+
+    func testShapesAreDrawnAtTheSizeAskedFor() throws {
+        let boardID = try XCTUnwrap(run(["boards", "create", "QA-gesher-size"]).1?["board"]?["id"]?.stringValue)
+        let (addCode, added, addOut) = run([
+            "items", "add-shape", boardID, "--shape", "rectangle", "--x", "0", "--y", "0", "--width", "600",
+            "--height", "320",
+        ])
+        XCTAssertEqual(addCode, 0, addOut)
+        let shape = try XCTUnwrap(added?["item"]?["id"]?.stringValue)
+        XCTAssertEqual(try outlineSize(board: boardID, item: shape), CGSize(width: 600, height: 320))
+
+        let (moveCode, _, moveOut) = run([
+            "items", "move", boardID, "--moves", #"{"item":"\#(shape)","x":10,"y":10,"width":700,"height":90}"#,
+        ])
+        XCTAssertEqual(moveCode, 0, moveOut)
+        XCTAssertEqual(try outlineSize(board: boardID, item: shape), CGSize(width: 700, height: 90))
+
+        let (updateCode, _, updateOut) = run([
+            "items", "update", boardID, shape, "--shape", "circle", "--width", "240",
+        ])
+        XCTAssertEqual(updateCode, 0, updateOut)
+        XCTAssertEqual(try outlineSize(board: boardID, item: shape), CGSize(width: 240, height: 90))
+
+        let spec =
+            #"{"nodes":[{"key":"a","type":"shape","shape":"rectangle","x":0,"y":400,"width":350,"height":500,"cornerRadius":8}]}"#
+        let (diagramCode, diagram, diagramOut) = run(["diagram", "create", boardID, "--spec", spec])
+        XCTAssertEqual(diagramCode, 0, diagramOut)
+        let card = try XCTUnwrap(diagram?["nodes"]?["a"]?.stringValue, diagramOut)
+        XCTAssertEqual(try outlineSize(board: boardID, item: card), CGSize(width: 350, height: 500))
     }
 
     func testRichTextStylingAndBoardAppearance() throws {

@@ -18,7 +18,7 @@ enum CreateDiagram: AgentOperation {
         .string("board", "Board title or id.", required: true, positional: true),
         Param(
             "spec", .object,
-            "JSON object with 'nodes' ([{key, type, shape, text, x, y, width, height, fill, stroke}]) and optional 'edges' ([{from, to, style, stroke, headEnd, tailEnd}]), 'direction' ('top-down'|'left-right'), 'originX', 'originY', 'horizontalGap', 'verticalGap'.",
+            "JSON object with 'nodes' ([{key, type, shape, text, x, y, width, height, fill, stroke, fontSize, bold, textColor, font, alignment, cornerRadius}]) and optional 'edges' ([{from, to, style, stroke, headEnd, tailEnd}]), 'direction' ('top-down'|'left-right'), 'originX', 'originY', 'horizontalGap', 'verticalGap'.",
             required: true),
         .string("ifRevision", "Only save if the board still matches this revision."),
     ]

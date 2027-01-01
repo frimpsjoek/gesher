@@ -1,3 +1,4 @@
+import AppKit
 import GesherKit
 import GesherPlatform
 import Foundation
@@ -435,6 +436,45 @@ final class FreeformCliTests: XCTestCase {
         }
         XCTAssertEqual(try FreeformModelRuntime.load().missingTypes(), [])
         XCTAssertNil(try FreeformModelRuntime.load().decode(.board, Data("not a CRDT".utf8)))
+    }
+
+    func testDiagramNodesCarryTheirTextStyle() throws {
+        func spec(_ json: String) throws -> FreeformDiagramSpec {
+            try JSONDecoder().decode(FreeformDiagramSpec.self, from: Data(json.utf8))
+        }
+        let nodes = try FreeformWriter.validateAndLayoutDiagram(
+            spec(
+                ##"{"nodes":[{"key":"a","type":"text","text":"Hi","fontSize":28,"bold":true,"textColor":"#102030"},{"key":"b","type":"text","text":"Plain"}]}"##
+            )
+        ).nodes
+        XCTAssertEqual(nodes[0].textStyle.fontSize, 28)
+        XCTAssertTrue(nodes[0].textStyle.bold)
+        XCTAssertNotNil(nodes[0].textStyle.color)
+        XCTAssertNil(nodes[1].textStyle.fontSize)
+        XCTAssertFalse(nodes[1].textStyle.bold)
+        XCTAssertThrowsError(
+            try FreeformWriter.validateDiagram(
+                spec(#"{"nodes":[{"key":"a","type":"text","text":"Hi","fontSize":4000}]}"#)))
+    }
+
+    func testDiagramNodesCarryFontAlignmentAndCornerRadius() throws {
+        func layout(_ json: String) throws -> [FreeformWriter.ResolvedDiagramNode] {
+            try FreeformWriter.validateAndLayoutDiagram(
+                JSONDecoder().decode(FreeformDiagramSpec.self, from: Data(json.utf8))
+            ).nodes
+        }
+        let nodes = try layout(
+            #"{"nodes":[{"key":"a","type":"text","text":"Hi","font":"Georgia","bold":true,"alignment":"center"},{"key":"b","type":"shape","width":300,"height":200,"cornerRadius":8}]}"#
+        )
+        let styled = nodes[0].textStyle.attributedString(for: "Hi")
+        let font = try XCTUnwrap(styled.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(font.familyName, "Georgia")
+        XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.bold))
+        XCTAssertEqual(nodes[0].textStyle.alignment, .center)
+        XCTAssertEqual(nodes[1].cornerRadius, 8)
+        XCTAssertThrowsError(try layout(#"{"nodes":[{"key":"a","type":"text","text":"Hi","font":"No Such Font"}]}"#))
+        XCTAssertThrowsError(
+            try layout(#"{"nodes":[{"key":"b","type":"shape","width":300,"height":200,"cornerRadius":101}]}"#))
     }
 }
 

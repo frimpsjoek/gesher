@@ -1109,6 +1109,58 @@ public final class FreeformNativeBridge: @unchecked Sendable {
             pathSource)
     }
 
+    /// A shape draws its path at the path's own natural size, so new geometry alone leaves the old
+    /// outline inside a bigger frame. Returns the command that gives the outline the wanted size, or
+    /// nil for items that size themselves (text boxes, stickies, connection lines, pictures, tables).
+    func makeResizePathCommand(
+        shapeItem: AnyObject, width: Double, height: Double, cornerRadius: Double? = nil
+    ) -> AnyObject? {
+        let kind = NSStringFromClass(type(of: shapeItem))
+        guard !kind.contains("Sticky"), !kind.contains("Connection"), !isTextBox(shapeItem),
+            shapeItem.responds(to: NSSelectorFromString("pathSource")),
+            let current = getObject(shapeItem, "pathSource")
+        else { return nil }
+        let size = CGSize(width: width, height: height)
+        let rounded = NSSelectorFromString("roundedRectangleWithScalar:naturalSize:continuousCurve:")
+        if let cornerRadius,
+            let cls = pathSourceClass(supporting: rounded)
+        {
+            typealias Fn = @convention(c) (AnyClass, Selector, Double, CGSize, Bool) -> AnyObject
+            let path = unsafeBitCast(msgSend, to: Fn.self)(cls, rounded, cornerRadius, size, true)
+            return makeSetPathSourceCommand(shapeItem: shapeItem, pathSource: path)
+        }
+        let scale = NSSelectorFromString("scaleToNaturalSize:")
+        guard let path = (current as? NSObject)?.copy() as AnyObject?, path.responds(to: scale) else { return nil }
+        typealias Fn = @convention(c) (AnyObject, Selector, CGSize) -> Void
+        unsafeBitCast(msgSend, to: Fn.self)(path, scale, size)
+        return makeSetPathSourceCommand(shapeItem: shapeItem, pathSource: path)
+    }
+
+    /// A picture is drawn inside its mask, which keeps the size it was imported at (250 pt at most).
+    /// Returns the command that makes the mask cover the whole picture at the given size.
+    func makeRefitMaskCommand(imageItem: AnyObject, width: Double, height: Double) -> AnyObject? {
+        let rectangle = NSSelectorFromString("rectangleWithNaturalSize:")
+        let initializer = NSSelectorFromString("initWithImageItem:maskGeometry:maskPath:")
+        guard NSStringFromClass(type(of: imageItem)).hasSuffix("CRLImageItem"),
+            let command = NSClassFromString("Freeform.CRLCommandSetMask"),
+            class_getInstanceMethod(command, initializer) != nil,
+            let pathClass = pathSourceClass(supporting: rectangle)
+        else { return nil }
+        typealias PathFn = @convention(c) (AnyClass, Selector, CGSize) -> AnyObject
+        let path = unsafeBitCast(msgSend, to: PathFn.self)(
+            pathClass, rectangle, CGSize(width: width, height: height))
+        typealias InitFn =
+            @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject, AnyObject, AnyObject) -> AnyObject
+        return unsafeBitCast(msgSend, to: InitFn.self)(
+            allocRaw(command), initializer, imageItem, makeGeometry(x: 0, y: 0, width: width, height: height), path)
+    }
+
+    private func pathSourceClass(supporting selector: Selector) -> AnyClass? {
+        ["CRLBezierPathSource", "CRLScalarPathSource", "CRLPathSource"].lazy
+            .compactMap { NSClassFromString($0) ?? NSClassFromString("Freeform.\($0)") }
+            .first { class_getClassMethod($0, selector) != nil }
+    }
+
     func makeSetDescriptionCommand(item: AnyObject, description: String) -> AnyObject {
         typealias Fn = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject, AnyObject) -> AnyObject
         return unsafeBitCast(msgSend, to: Fn.self)(

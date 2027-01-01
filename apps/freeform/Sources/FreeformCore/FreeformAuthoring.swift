@@ -232,11 +232,14 @@ public struct FreeformTextStyle: Sendable {
     public var strikethrough: Bool
     public var color: FreeformColor?
     public var alignment: FreeformTextAlignment?
+    public var font: String?
 
     public init(
         fontSize: Double? = nil, bold: Bool = false, italic: Bool = false, underline: Bool = false,
-        strikethrough: Bool = false, color: FreeformColor? = nil, alignment: FreeformTextAlignment? = nil
+        strikethrough: Bool = false, color: FreeformColor? = nil, alignment: FreeformTextAlignment? = nil,
+        font: String? = nil
     ) {
+        self.font = font
         self.fontSize = fontSize
         self.bold = bold
         self.italic = italic
@@ -248,12 +251,19 @@ public struct FreeformTextStyle: Sendable {
 
     public var hasStyling: Bool {
         fontSize != nil || bold || italic || underline || strikethrough || color != nil || alignment != nil
+            || font != nil
     }
 
     func attributedString(for text: String) -> NSAttributedString {
         var attributes: [NSAttributedString.Key: Any] = [:]
         let size = CGFloat(fontSize ?? 18)
         var font = bold ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
+        if let family = self.font,
+            let named = NSFontManager.shared.font(
+                withFamily: family, traits: bold ? .boldFontMask : [], weight: bold ? 9 : 5, size: size)
+        {
+            font = named
+        }
         if italic {
             font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
         }
@@ -540,6 +550,15 @@ public struct FreeformDiagramSpec: Decodable, Sendable {
         public var stroke: String?
         public var strokeWidth: Double?
         public var strokePattern: String?
+        /// Text style, for `text` and `sticky` nodes.
+        public var fontSize: Double?
+        public var bold: Bool?
+        public var textColor: String?
+        /// Font family for `text` and `sticky` nodes, for example "Georgia".
+        public var font: String?
+        /// Corner radius in points, for `shape` nodes drawn as rectangles.
+        public var cornerRadius: Double?
+        public var alignment: String?
     }
 
     public struct Edge: Decodable, Sendable {
@@ -963,6 +982,11 @@ public final class FreeformWriter: @unchecked Sendable {
                     let geom = bridge.makeGeometry(
                         x: spec.x, y: spec.y, width: spec.width, height: spec.height, angle: spec.angle)
                     bridge.enqueue(bridge.makeSetGeometryCommand(item: item, geometry: geom), on: cc)
+                    if let resize = bridge.makeResizePathCommand(
+                        shapeItem: item, width: spec.width, height: spec.height)
+                    {
+                        bridge.enqueue(resize, on: cc)
+                    }
                     if let fill = spec.fill {
                         bridge.enqueue(
                             bridge.makeSetFillCommand(shapeItem: item, fill: bridge.makeColorFill(fill)), on: cc)
@@ -1160,6 +1184,13 @@ public final class FreeformWriter: @unchecked Sendable {
                                 "Could not build path source for shape '\(newShape.rawValue)'.")
                         }
                         bridge.enqueue(bridge.makeSetPathSourceCommand(shapeItem: item, pathSource: pathSource), on: cc)
+                    }
+                    if spec.width != nil || spec.height != nil || spec.shape != nil,
+                        let size = bridge.itemGeometryRect(item),
+                        let resize = bridge.makeResizePathCommand(
+                            shapeItem: item, width: spec.width ?? size.width, height: spec.height ?? size.height)
+                    {
+                        bridge.enqueue(resize, on: cc)
                     }
                     if let description = spec.description {
                         bridge.enqueue(bridge.makeSetDescriptionCommand(item: item, description: description), on: cc)
@@ -1677,8 +1708,20 @@ public final class FreeformWriter: @unchecked Sendable {
                 guard let id = bridge.itemUUIDString(group) else {
                     throw PlatformError.saveFailed("New group did not have an identifier.")
                 }
+                // Items inside a group are placed from the group's corner, not from the canvas.
+                let origin = bridge.itemGeometryRect(group) ?? (0, 0, 0, 0, 0)
+                let placed: [(AnyObject, AnyObject)] = targets.compactMap { item in
+                    guard let r = bridge.itemGeometryRect(item),
+                        let geometry = bridge.makeGeometry(
+                            for: item, x: r.x - origin.x, y: r.y - origin.y, width: nil, height: nil, angle: r.angle)
+                    else { return nil }
+                    return (item, geometry)
+                }
                 bridge.withCommandGroup(on: cc) {
                     bridge.enqueue(bridge.makeInsertCommand(parentContainer: root, items: [group]), on: cc)
+                    for (item, geometry) in placed {
+                        bridge.enqueue(bridge.makeSetGeometryCommand(item: item, geometry: geometry), on: cc)
+                    }
                     bridge.enqueue(bridge.makeReparentCommand(destinationContainer: group, items: targets), on: cc)
                 }
                 try bridge.saveBoard(board)
@@ -1878,7 +1921,7 @@ public final class FreeformWriter: @unchecked Sendable {
                 let board = try bridge.loadBoard(in: nativeStore, id: boardUUID)
                 let cc = bridge.makeCommandController(for: board)
                 // Resolve and validate everything before enqueuing anything (all-or-nothing).
-                let resolved: [(AnyObject, AnyObject)] = try parsed.map { uuid, m in
+                let resolved: [(AnyObject, AnyObject, AnyObject?)] = try parsed.map { uuid, m in
                     guard let obj = bridge.getObjectArg(board, "getBoardItemForUUID:", uuid as NSUUID) else {
                         throw AgentError.notFound("item", uuid.uuidString)
                     }
@@ -1889,11 +1932,19 @@ public final class FreeformWriter: @unchecked Sendable {
                     else {
                         throw AgentError.invalid("Item '\(uuid.uuidString)' has no canvas geometry.")
                     }
-                    return (obj, geometry)
+                    let resized = m.width != nil || m.height != nil
+                    let width = m.width ?? r.width
+                    let height = m.height ?? r.height
+                    let path =
+                        resized
+                        ? bridge.makeResizePathCommand(shapeItem: obj, width: width, height: height)
+                            ?? bridge.makeRefitMaskCommand(imageItem: obj, width: width, height: height) : nil
+                    return (obj, geometry, path)
                 }
                 bridge.withCommandGroup(on: cc) {
-                    for (obj, geom) in resolved {
+                    for (obj, geom, path) in resolved {
                         bridge.enqueue(bridge.makeSetGeometryCommand(item: obj, geometry: geom), on: cc)
+                        if let path { bridge.enqueue(path, on: cc) }
                     }
                 }
                 try bridge.saveBoard(board)
@@ -1935,11 +1986,19 @@ public final class FreeformWriter: @unchecked Sendable {
                         let item: AnyObject
                         switch node.kind {
                         case .text:
-                            item = bridge.makeTextbox(
-                                factory: factory, position: CGPoint(x: node.x, y: node.y), text: node.text ?? "")
+                            item =
+                                node.textStyle.hasStyling
+                                ? bridge.makeAttributedTextbox(
+                                    factory: factory,
+                                    attributedText: node.textStyle.attributedString(for: node.text ?? ""))
+                                : bridge.makeTextbox(
+                                    factory: factory, position: CGPoint(x: node.x, y: node.y), text: node.text ?? "")
                         case .sticky:
                             item = bridge.makeSticky(
-                                factory: factory, attributedText: NSAttributedString(string: node.text ?? ""))
+                                factory: factory,
+                                attributedText: node.textStyle.hasStyling
+                                    ? node.textStyle.attributedString(for: node.text ?? "")
+                                    : NSAttributedString(string: node.text ?? ""))
                         case .shape(let shapeKind):
                             item = bridge.makeShape(factory: factory, shapeType: shapeKind.nativeShapeType)
                         }
@@ -1954,6 +2013,11 @@ public final class FreeformWriter: @unchecked Sendable {
                             ?? bridge.makeGeometry(
                                 x: node.x, y: node.y, width: node.width, height: node.height, angle: node.angle)
                         bridge.enqueue(bridge.makeSetGeometryCommand(item: item, geometry: geom), on: cc)
+                        if let resize = bridge.makeResizePathCommand(
+                            shapeItem: item, width: node.width, height: node.height, cornerRadius: node.cornerRadius)
+                        {
+                            bridge.enqueue(resize, on: cc)
+                        }
                         if let fill = node.fill {
                             bridge.enqueue(
                                 bridge.makeSetFillCommand(shapeItem: item, fill: bridge.makeColorFill(fill)), on: cc)
@@ -2045,6 +2109,8 @@ public final class FreeformWriter: @unchecked Sendable {
         let stroke: FreeformColor?
         let strokeWidth: Double
         let strokePattern: FreeformStrokePatternKind
+        let textStyle: FreeformTextStyle
+        var cornerRadius: Double?
     }
 
     struct ResolvedDiagramEdge {
@@ -2206,10 +2272,28 @@ public final class FreeformWriter: @unchecked Sendable {
                 throw AgentError.invalid("Diagram node '\(node.key)' has invalid strokeWidth.")
             }
             let strokePattern = try node.strokePattern.map(FreeformStrokePatternKind.parse) ?? .solid
+            if let size = node.fontSize {
+                guard size.isFinite, (6...400).contains(size) else {
+                    throw AgentError.invalid("Diagram node '\(node.key)' fontSize must be between 6 and 400.")
+                }
+            }
+            if let family = node.font, NSFontManager.shared.availableMembers(ofFontFamily: family) == nil {
+                throw AgentError.invalid("Diagram node '\(node.key)' names a font that is not installed: \(family).")
+            }
+            if let radius = node.cornerRadius {
+                guard radius.isFinite, radius >= 0, radius <= min(width, height) / 2 else {
+                    throw AgentError.invalid(
+                        "Diagram node '\(node.key)' cornerRadius must be between 0 and half its shorter side.")
+                }
+            }
+            let textStyle = FreeformTextStyle(
+                fontSize: node.fontSize, bold: node.bold ?? false, color: try node.textColor.map(FreeformColor.parse),
+                alignment: try node.alignment.map(FreeformTextAlignment.parse), font: node.font)
             resolvedNodes.append(
                 ResolvedDiagramNode(
                     key: node.key, kind: kind, text: node.text, x: x, y: y, width: width, height: height,
-                    angle: angle, fill: fill, stroke: stroke, strokeWidth: strokeWidth, strokePattern: strokePattern))
+                    angle: angle, fill: fill, stroke: stroke, strokeWidth: strokeWidth, strokePattern: strokePattern,
+                    textStyle: textStyle, cornerRadius: node.cornerRadius))
         }
         return (resolvedNodes, resolvedEdges)
     }
